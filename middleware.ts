@@ -3,8 +3,10 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 export const config = { runtime: "nodejs" };
 
 const loginPath = "/_floodwatch/sign-in";
+const logoutPath = "/_floodwatch/sign-out";
 const cookieName = "__Host-floodwatch-session";
 const sessionSeconds = 8 * 60 * 60;
+const cookieAttributes = "; Path=/; Secure; HttpOnly; SameSite=Lax";
 const privateHeaders = {
   "Cache-Control": "private, no-store",
   "Vercel-CDN-Cache-Control": "no-store",
@@ -105,6 +107,16 @@ function redirect(location: string, cookie?: string) {
 
 export default async function middleware(request: Request) {
   const url = new URL(request.url);
+  if (url.pathname === logoutPath) {
+    if (request.method !== "POST") {
+      return new Response(null, { status: 405, headers: { ...privateHeaders, Allow: "POST" } });
+    }
+    if (request.headers.get("origin") !== url.origin) {
+      return new Response(null, { status: 403, headers: privateHeaders });
+    }
+    return redirect(loginPath, cookieName + "=; Max-Age=0" + cookieAttributes);
+  }
+
   const password = process.env.FLOODWATCH_SITE_PASSWORD;
   const isLogin = url.pathname === loginPath;
   const isDashboard = url.pathname === "/" || url.pathname === "/index.html";
@@ -132,7 +144,7 @@ export default async function middleware(request: Request) {
     const expires = String(now + sessionSeconds);
     const proof = signature(password, url.host, expires).toString("hex");
     return redirect("/", cookieName + "=" + expires + "." + proof +
-      "; Path=/; Max-Age=" + sessionSeconds + "; Secure; HttpOnly; SameSite=Lax");
+      "; Max-Age=" + sessionSeconds + cookieAttributes);
   }
 
   const authenticated = hasSession(request, url.host, password, now);
